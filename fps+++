@@ -1,0 +1,214 @@
+-- ================================================
+--   FPS BOOSTER + MONITOR | Delta Executor
+--   Optimizes graphics (keeps colors) | 20→120 FPS
+-- ================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- ================================================
+-- [1] GRAPHICS OPTIMIZATION (preserves color)
+-- ================================================
+
+-- Set rendering to lowest quality
+settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+
+-- Disable global shadows (big FPS boost)
+Lighting.GlobalShadows = false
+
+-- Use Compatibility mode (lighter than Voxel/ShadowMap, keeps color)
+pcall(function()
+    Lighting.Technology = Enum.Technology.Compatibility
+end)
+
+-- Remove fog limit (less GPU processing)
+Lighting.FogEnd = 100000
+Lighting.FogStart = 99999
+
+-- Disable CastShadow on all BaseParts
+local function disableShadow(obj)
+    if obj:IsA("BasePart") then
+        obj.CastShadow = false
+    end
+end
+
+for _, obj in ipairs(workspace:GetDescendants()) do
+    pcall(disableShadow, obj)
+end
+workspace.DescendantAdded:Connect(function(obj)
+    pcall(disableShadow, obj)
+end)
+
+-- Reduce particle rate (keeps effects visible but lighter)
+for _, obj in ipairs(workspace:GetDescendants()) do
+    pcall(function()
+        if obj:IsA("ParticleEmitter") then
+            obj.Rate = math.min(obj.Rate, obj.Rate * 0.25)
+            obj.LightEmission = 0
+        end
+        if obj:IsA("Trail") then
+            obj.Enabled = false
+        end
+        if obj:IsA("Beam") then
+            obj.Enabled = false
+        end
+        if obj:IsA("SelectionBox") then
+            obj.Visible = false
+        end
+    end)
+end
+
+-- Disable decorations on terrain
+pcall(function()
+    workspace.Terrain.Decoration = false
+    workspace.Terrain.WaterWaveSize = 0
+    workspace.Terrain.WaterWaveSpeed = 0
+end)
+
+-- Unlock and cap FPS at 120
+pcall(function() setfpscap(120) end)
+
+-- ================================================
+-- [2] FPS MONITOR PANEL
+-- ================================================
+
+-- Remove duplicate on re-run
+local old = PlayerGui:FindFirstChild("DeltaFPSMonitor")
+if old then old:Destroy() end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "DeltaFPSMonitor"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 999
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.Parent = PlayerGui
+
+-- Main panel
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 170, 0, 100)
+Frame.Position = UDim2.new(0, 10, 0, 10)
+Frame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+Frame.BackgroundTransparency = 0.25
+Frame.BorderSizePixel = 0
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+
+Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 10)
+
+-- Thin top border accent
+local Accent = Instance.new("Frame")
+Accent.Size = UDim2.new(1, 0, 0, 3)
+Accent.BackgroundColor3 = Color3.fromRGB(0, 210, 100)
+Accent.BorderSizePixel = 0
+Accent.Parent = Frame
+Instance.new("UICorner", Accent).CornerRadius = UDim.new(0, 10)
+
+-- Title
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 24)
+Title.Position = UDim2.new(0, 0, 0, 4)
+Title.BackgroundTransparency = 1
+Title.Text = "⚡  FPS MONITOR"
+Title.TextColor3 = Color3.fromRGB(0, 210, 100)
+Title.TextSize = 12
+Title.Font = Enum.Font.GothamBold
+Title.Parent = Frame
+
+-- Helper to create rows
+local function makeRow(yPos, icon, defaultText, color)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -12, 0, 22)
+    lbl.Position = UDim2.new(0, 8, 0, yPos)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = icon .. " " .. defaultText
+    lbl.TextColor3 = color
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextSize = 13
+    lbl.Font = Enum.Font.GothamBold
+    lbl.Parent = Frame
+    return lbl
+end
+
+local FPSLabel  = makeRow(26, "🎮", "FPS: --",     Color3.fromRGB(255, 255, 255))
+local GPULabel  = makeRow(50, "🖥", "GPU: --",     Color3.fromRGB(120, 200, 255))
+local TempLabel = makeRow(72, "🌡", "Temp: --",    Color3.fromRGB(255, 180, 60))
+
+-- ================================================
+-- [3] LIVE UPDATE LOOP
+-- ================================================
+
+local frameCount = 0
+local lastUpdate = tick()
+local tempTimer = 0
+
+-- FPS color helper
+local function fpsColor(fps)
+    if fps >= 60 then return Color3.fromRGB(0, 230, 100)
+    elseif fps >= 30 then return Color3.fromRGB(255, 210, 0)
+    else return Color3.fromRGB(255, 60, 60) end
+end
+
+-- RenderStepped for accurate frame timing
+RunService.RenderStepped:Connect(function(dt)
+    frameCount += 1
+    local now = tick()
+    local elapsed = now - lastUpdate
+
+    if elapsed >= 0.5 then
+        -- Measured FPS (actual rendered frames)
+        local measuredFPS = math.round(frameCount / elapsed)
+        -- GPU FPS from delta time (instantaneous)
+        local gpuFPS = math.round(1 / math.max(dt, 0.001))
+
+        FPSLabel.Text = "🎮 FPS: " .. measuredFPS
+        FPSLabel.TextColor3 = fpsColor(measuredFPS)
+
+        GPULabel.Text = "🖥 GPU: " .. gpuFPS .. " fps"
+        GPULabel.TextColor3 = fpsColor(gpuFPS)
+
+        frameCount = 0
+        lastUpdate = now
+    end
+end)
+
+-- Temperature (Heartbeat, every 2s)
+RunService.Heartbeat:Connect(function(dt)
+    tempTimer += dt
+    if tempTimer < 2 then return end
+    tempTimer = 0
+
+    local tempText = "N/A"
+    local tempVal = nil
+
+    pcall(function()
+        -- Delta may expose device temp via these APIs:
+        if getdeviceinfo then
+            local info = getdeviceinfo()
+            if info and info.temperature then
+                tempVal = math.floor(info.temperature)
+                tempText = tempVal .. "°C"
+            end
+        elseif thermometer then
+            tempVal = math.floor(thermometer())
+            tempText = tempVal .. "°C"
+        end
+    end)
+
+    TempLabel.Text = "🌡 Temp: " .. tempText
+
+    if tempVal then
+        if tempVal < 45 then
+            TempLabel.TextColor3 = Color3.fromRGB(80, 255, 120)
+        elseif tempVal < 65 then
+            TempLabel.TextColor3 = Color3.fromRGB(255, 200, 50)
+        else
+            TempLabel.TextColor3 = Color3.fromRGB(255, 70, 70)
+        end
+    end
+end)
+
+print("[FPS Booster] ✅ Active — Graphics optimized, FPS cap: 120")
